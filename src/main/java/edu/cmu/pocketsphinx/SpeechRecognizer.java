@@ -34,8 +34,8 @@ import static java.lang.String.format;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.Collection;
-import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArraySet;
 
 import android.annotation.SuppressLint;
 import android.media.AudioFormat;
@@ -59,15 +59,17 @@ public class SpeechRecognizer {
     private final Decoder decoder;
 
     private final int sampleRate;        
-    private final static float BUFFER_SIZE_SECONDS = 0.4f;
+    private final static float BUFFER_SIZE_SECONDS = 0.3f;
     private int bufferSize;
     private final AudioRecord recorder;
     
-    private Thread recognizerThread;
+    private volatile Thread recognizerThread;
+
+    private final Object stateLock = new Object();
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     
-    private final Collection<RecognitionListener> listeners = new HashSet<RecognitionListener>();
+    private final Set<RecognitionListener> listeners = new CopyOnWriteArraySet<RecognitionListener>();
     
     /**
      * Creates speech recognizer. Recognizer holds the AudioRecord object, so you 
@@ -97,18 +99,14 @@ public class SpeechRecognizer {
      * Adds listener.
      */
     public void addListener(RecognitionListener listener) {
-        synchronized (listeners) {
-            listeners.add(listener);
-        }
+        listeners.add(listener);
     }
 
     /**
      * Removes listener.
      */
     public void removeListener(RecognitionListener listener) {
-        synchronized (listeners) {
-            listeners.remove(listener);
-        }
+        listeners.remove(listener);
     }
 
     /**
@@ -117,13 +115,16 @@ public class SpeechRecognizer {
      * @return true if recognition was actually started
      */
     public boolean startListening(String searchName) {
-        if (null != recognizerThread)
-            return false;
-
-        Log.i(TAG, format("Start recognition \"%s\"", searchName));
-        decoder.setSearch(searchName);
-        recognizerThread = new RecognizerThread();
-        recognizerThread.start();
+        Thread t;
+        synchronized (stateLock) {
+            if (recognizerThread != null)
+                return false;
+            Log.i(TAG, format("Start recognition \"%s\"", searchName));
+            decoder.setSearch(searchName);
+            t = new RecognizerThread();
+            recognizerThread = t;
+        }
+        t.start();
         return true;
     }
 
@@ -136,29 +137,45 @@ public class SpeechRecognizer {
      * @return true if recognition was actually started
      */
     public boolean startListening(String searchName, int timeout) {
-        if (null != recognizerThread)
-            return false;
-
-        Log.i(TAG, format("Start recognition \"%s\"", searchName));
-        decoder.setSearch(searchName);
-        recognizerThread = new RecognizerThread(timeout);
-        recognizerThread.start();
+        Thread t;
+        synchronized (stateLock) {
+            if (recognizerThread != null)
+                return false;
+            Log.i(TAG, format("Start recognition \"%s\"", searchName));
+            decoder.setSearch(searchName);
+            t = new RecognizerThread(timeout);
+            recognizerThread = t;
+        }
+        t.start();
         return true;
     }
 
     private boolean stopRecognizerThread() {
-        if (null == recognizerThread)
-            return false;
+        Thread t;
+        synchronized (stateLock) {
+            if (recognizerThread == null)
+                return false;
+            t = recognizerThread;
+            recognizerThread = null;
+        }
+
+        // First, set the interrupt flag so the next loop check sees it.
+        t.interrupt();
 
         try {
-            recognizerThread.interrupt();
-            recognizerThread.join();
+            // Ensure AudioRecord.read unblocks so the thread can exit promptly.
+            recorder.stop();
+        } catch (IllegalStateException ignore) {
+            // Recorder might already be stopped; ignore.
+        }
+
+        try {
+            t.join();
         } catch (InterruptedException e) {
             // Restore the interrupted status.
             Thread.currentThread().interrupt();
         }
 
-        recognizerThread = null;
         return true;
     }
 
@@ -325,7 +342,9 @@ public class SpeechRecognizer {
 
             recorder.startRecording();
             if (recorder.getRecordingState() == AudioRecord.RECORDSTATE_STOPPED) {
-                recorder.stop();
+                try {
+                    recorder.stop();
+                } catch (IllegalStateException ignore) {}
                 IOException ioe = new IOException(
                         "Failed to start recording. Microphone might be already in use.");
                 mainHandler.post(new OnErrorEvent(ioe));
@@ -373,7 +392,9 @@ public class SpeechRecognizer {
                 }
             }
 
-            recorder.stop();
+            try {
+                recorder.stop();
+            } catch (IllegalStateException ignore) {}
             decoder.endUtt();
 
             // Remove all pending notifications.
@@ -383,13 +404,19 @@ public class SpeechRecognizer {
             if (timeoutSamples != NO_TIMEOUT && remainingSamples <= 0) {
                 mainHandler.post(new TimeoutEvent());
             }
+
+            // Ensure recognizerThread field is cleared on natural exit.
+            synchronized (stateLock) {
+                if (Thread.currentThread() == recognizerThread) {
+                    recognizerThread = null;
+                }
+            }
         }
     }
 
     private abstract class RecognitionEvent implements Runnable {
         public void run() {
-            RecognitionListener[] emptyArray = new RecognitionListener[0];
-            for (RecognitionListener listener : listeners.toArray(emptyArray))
+            for (RecognitionListener listener : listeners)
                 execute(listener);
         }
 
