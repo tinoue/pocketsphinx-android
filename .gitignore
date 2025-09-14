@@ -36,11 +36,17 @@ captures/
 *.iml
 .idea/
 
+# Visual Studio Code
+.vscode/
+
 # Keystore files
 *.jks
 
 # External native build folder generated in Android Studio 2.2 and later
 .externalNativeBuild
+
+# CMake build cache (Android Gradle Plugin 4.1+)
+.cxx
 
 # Google Services (e.g. APIs or Firebase)
 google-services.json
