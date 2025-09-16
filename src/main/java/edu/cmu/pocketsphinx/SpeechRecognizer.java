@@ -44,6 +44,7 @@ import android.media.MediaRecorder.AudioSource;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.os.SystemClock;
 
 /**
  * Main class to access recognizer functions. After configuration this class
@@ -156,7 +157,6 @@ public class SpeechRecognizer {
             if (recognizerThread == null)
                 return false;
             t = recognizerThread;
-            recognizerThread = null;
         }
 
         // First, set the interrupt flag so the next loop check sees it.
@@ -174,6 +174,12 @@ public class SpeechRecognizer {
         } catch (InterruptedException e) {
             // Restore the interrupted status.
             Thread.currentThread().interrupt();
+        }
+
+        synchronized (stateLock) {
+            if (recognizerThread == t) {
+                recognizerThread = null;
+            }
         }
 
         return true;
@@ -347,7 +353,7 @@ public class SpeechRecognizer {
                 } catch (IllegalStateException ignore) {}
                 IOException ioe = new IOException(
                         "Failed to start recording. Microphone might be already in use.");
-                mainHandler.post(new OnErrorEvent(ioe));
+                mainHandler.postAtTime(new OnErrorEvent(ioe), this, SystemClock.uptimeMillis());
                 return;
             }
 
@@ -377,14 +383,14 @@ public class SpeechRecognizer {
                     
                     if (decoder.getInSpeech() != inSpeech) {
                         inSpeech = decoder.getInSpeech();
-                        mainHandler.post(new InSpeechChangeEvent(inSpeech));
+                        mainHandler.postAtTime(new InSpeechChangeEvent(inSpeech), this, SystemClock.uptimeMillis());
                     }
 
                     if (inSpeech)
                         remainingSamples = timeoutSamples;
 
                     final Hypothesis hypothesis = decoder.hyp();
-                    mainHandler.post(new ResultEvent(hypothesis, false));
+                    mainHandler.postAtTime(new ResultEvent(hypothesis, false), this, SystemClock.uptimeMillis());
                 }
 
                 if (timeoutSamples != NO_TIMEOUT) {
@@ -397,12 +403,13 @@ public class SpeechRecognizer {
             } catch (IllegalStateException ignore) {}
             decoder.endUtt();
 
-            // Remove all pending notifications.
-            mainHandler.removeCallbacksAndMessages(null);
+            // Remove pending notifications only from this session to avoid
+            // clearing callbacks posted by a subsequent session.
+            mainHandler.removeCallbacksAndMessages(this);
 
             // If we met timeout signal that speech ended
             if (timeoutSamples != NO_TIMEOUT && remainingSamples <= 0) {
-                mainHandler.post(new TimeoutEvent());
+                mainHandler.postAtTime(new TimeoutEvent(), this, SystemClock.uptimeMillis());
             }
 
             // Ensure recognizerThread field is cleared on natural exit.
