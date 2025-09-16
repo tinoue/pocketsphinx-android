@@ -132,8 +132,10 @@ public class Assets {
     public Map<String, String> getItems() throws IOException {
         Map<String, String> items = new HashMap<String, String>();
         for (String path : readLines(openAsset(ASSET_LIST_NAME))) {
-            Reader reader = new InputStreamReader(openAsset(path + HASH_EXT));
-            items.put(path, new BufferedReader(reader).readLine());
+            try (InputStream is = openAsset(path + HASH_EXT);
+                 BufferedReader br = new BufferedReader(new InputStreamReader(is))) {
+                items.put(path, br.readLine());
+            }
         }
         return items;
     }
@@ -180,10 +182,11 @@ public class Assets {
 
     private List<String> readLines(InputStream source) throws IOException {
         List<String> lines = new ArrayList<String>();
-        BufferedReader br = new BufferedReader(new InputStreamReader(source));
-        String line;
-        while (null != (line = br.readLine()))
-            lines.add(line);
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(source))) {
+            String line;
+            while (null != (line = br.readLine()))
+                lines.add(line);
+        }
         return lines;
     }
 
@@ -218,24 +221,27 @@ public class Assets {
      *             if an I/O error occurs
      */
     public File copy(String asset) throws IOException {
-        InputStream source = openAsset(asset);
         File destinationFile = new File(externalDir, asset);
         destinationFile.getParentFile().mkdirs();
-        OutputStream destination = new FileOutputStream(destinationFile);
-        byte[] buffer = new byte[1024];
-        int nread;
 
-        while ((nread = source.read(buffer)) != -1) {
-            if (nread == 0) {
-                nread = source.read();
-                if (nread < 0)
-                    break;
-                destination.write(nread);
-                continue;
+        try (InputStream source = openAsset(asset);
+             OutputStream destination = new FileOutputStream(destinationFile)) {
+
+            byte[] buffer = new byte[1024];
+            int nread;
+
+            while ((nread = source.read(buffer)) != -1) {
+                if (nread == 0) {
+                    nread = source.read();
+                    if (nread < 0) {
+                        break;
+                    }
+                    destination.write(nread);
+                    continue;
+                }
+                destination.write(buffer, 0, nread);
             }
-            destination.write(buffer, 0, nread);
         }
-        destination.close();
         return destinationFile;
     }
 
