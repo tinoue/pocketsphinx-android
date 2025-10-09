@@ -1,6 +1,8 @@
-#Pocketsphinx cmake file
-
+# PocketSphinx CMake configuration file
 cmake_minimum_required(VERSION 3.4.1)
+
+# Project declaration
+project(PocketSphinxAndroid VERSION 5.0.0 LANGUAGES C)
 
 set(SPHINXBASE_SRC ${SPHINXBASE_DIR}/src/libsphinxbase)
 set(POCKETSPHINX_SRC ${POCKETSPHINX_DIR}/src/libpocketsphinx)
@@ -112,7 +114,47 @@ add_library( pocketsphinx_jni SHARED
 include_directories(${SPHINXBASE_DIR}/include ${SPHINXBASE_DIR}/include/android ${SPHINXBASE_DIR}/include/sphinxbase ${POCKETSPHINX_DIR}/include)
 
 add_definitions(-DHAVE_CONFIG_H)
-add_compile_options(-O3)
+
+# Base optimization for all architectures
+add_compile_options(-O3 -ffast-math -funroll-loops)
+
+# Optional: Enable vectorization reporting (uncomment for debugging)
+# add_compile_options(-Rpass=loop-vectorize -Rpass-analysis=loop-vectorize)
+
+# Architecture-specific optimizations
+if(${ANDROID_ABI} STREQUAL "arm64-v8a")
+    # ARMv8 (AArch64) specific optimizations
+    add_compile_options(
+        -march=armv8-a           # Target ARMv8-A architecture
+    )
+    # Note: -O3 already enables vectorization in Clang, no need for -ftree-vectorize (GCC-specific)
+    # Note: NEON is standard in AArch64, no need for explicit -mfpu=neon
+    add_definitions(-DHAVE_NEON=1 -DHAVE_AARCH64=1)
+elseif(${ANDROID_ABI} STREQUAL "armeabi-v7a")
+    # ARMv7 specific optimizations
+    add_compile_options(
+        -march=armv7-a
+        -mfloat-abi=softfp
+        -mfpu=neon
+    )
+    # Note: -O3 already enables vectorization in Clang
+    add_definitions(-DHAVE_NEON=1)
+elseif(${ANDROID_ABI} STREQUAL "x86_64")
+    # x86_64 specific optimizations
+    add_compile_options(
+        -march=x86-64
+        -msse4.2
+        -mavx
+    )
+    # Note: -O3 already enables vectorization in Clang
+elseif(${ANDROID_ABI} STREQUAL "x86")
+    # x86 specific optimizations
+    add_compile_options(
+        -march=i686
+        -msse3
+    )
+    # Note: -O3 already enables vectorization in Clang
+endif()
 
 target_link_libraries( pocketsphinx_jni
                        log )

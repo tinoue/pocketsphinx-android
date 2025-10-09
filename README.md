@@ -30,11 +30,19 @@ git clone https://github.com/cmusphinx/pocketsphinx
 git clone https://github.com/cmusphinx/pocketsphinx-android
 ```
 
+Note that the pocketsphinx-android hasn't be maintained for quite a while, so you should use older version of pocketsphinx (commit #40da77). 
+
+```
+cd pocketsphinx
+git checkout 40da77
+git checkout -b pr-198
+cd ..
+```
+
 After checkout you need to update the file 'local.properties' in the
 project root and define the following properties:
 
-  * sdk.dir - path to Android SDK
-  * ndk.dir - path to Android NDK
+  * sdk.dir - path to Android SDK (if you don't set ANDROID_HOME environment variable)
   * pocketsphinx.dir - path to pocketsphinx folder
   * sphinxbase.dir - path to sphinxbase folder
 
@@ -42,16 +50,15 @@ For example:
 
 ```
 sdk.dir=/Users/User/Library/Android/sdk
-ndk.dir=/Users/User/Library/Android/sdk/ndk-bundle
 pocketsphinx.dir=/Users/user/pocketsphinx
 sphinxbase.dir=/Users/user/sphinxbase
 ```
 
 After everything is set, run `./gradlew build`. It will create
-pocketsphinx-android-5prealpha-release.aar and
-pocketsphinx-android-5prealpha-debug.aar in build/output.
+pocketsphinx-android-5prealpha2-release.aar and
+pocketsphinx-android-5prealpha2-debug.aar in build/output.
 
-Using the library
+Using the library (DEPRECATED. Doesn't work)
 =================
 
 Add bintray maven to your repositories
@@ -81,7 +88,7 @@ Library is distributed as android archive AAR. You can add it to your project
 as usual with Android Studio or directly in gradle
 
     dependencies {
-        compile (name:'pocketsphinx-android-debug', ext:'aar')
+        implementation(name: 'pocketsphinx-android-5prealpha2-release', ext: 'aar')
     }
 
     repositories {
